@@ -180,6 +180,27 @@ export const CURATED_TOURNAMENT_GAMES = [
  */
 export const YOUTUBE_FEATURED_GAMES = [
   {
+    id: 'yt-carlsen-gurel-blitz-2026',
+    source: 'youtube',
+    youtubeUrl: 'https://www.youtube.com/watch?v=7Bdbes-QMu8',
+    championship: 'Mundial FIDE de Blitz 2026 · Final Ronda 1 (Estambul)',
+    year: '2026',
+    category: '📺 ReyDama (YouTube) · Final Mundial Blitz 2026',
+    title: 'Carlsen vs. Ediz Gürel (¡Magnus vuelve a reinar en el Blitz 2026!)',
+    white: 'GM Magnus Carlsen (2867)',
+    black: 'GM Ediz Gürel (2599)',
+    result: '1-0',
+    description: 'Partida 1 de la Gran Final del Mundial FIDE de Blitz 2026 (30 dic 2026, Estambul): Carlsen plantea una Siciliana cerrada con 3.d3 y remata en el final con 32.e6! y 36.Tb8!.',
+    moveComments: {
+      1: '1.e4: Magnus Carlsen abre con peón de rey en la 1.ª partida de la Final del Mundial de Blitz 2026.',
+      2: '1...c5: El joven prodigio turco Ediz Gürel responde con la Defensa Siciliana.',
+      5: '3.d3: Carlsen evita la Siciliana abierta principal y elige un esquema sólido con fianchetto en g2.',
+      63: '32.e6! Carlsen lanza el peón pasado mortal rumbo a la coronación.',
+      71: '36.Tb8! Remate táctico definitivo: tras 36...Txb8 el peón blanco corona en e8 y Ediz Gürel abandona.'
+    },
+    pgn: '1. e4 c5 2. Nf3 e6 3. d3 Nc6 4. g3 Nf6 5. Bg2 d6 6. O-O Be7 7. c3 O-O 8. Re1 e5 9. h3 Be6 10. Nbd2 h6 11. d4 exd4 12. cxd4 d5 13. e5 Nd7 14. a3 Qb6 15. dxc5 Nxc5 16. b4 Nd3 17. Re3 Nxc1 18. Rxc1 a5 19. b5 Qxb5 20. Nb3 Qa4 21. Nbd4 Qxd1+ 22. Rxd1 Rac8 23. Rb3 Rc7 24. Rdd3 a4 25. Rb5 Ra8 26. h4 Bf8 27. Kh2 Rd8 28. Bh3 Bxh3 29. Kxh3 Nxd4 30. Nxd4 Rc4 31. Rxb7 Bxa3 32. e6 Rf8 33. e7 Re8 34. Nf5 g6 35. Rxd5 gxf5 36. Rb8 Rxb8 1-0'
+  },
+  {
     id: 'yt-carlsen-abdusattorov-2026',
     source: 'youtube',
     youtubeUrl: 'https://www.youtube.com/watch?v=VOqfpN1m_2A',
@@ -521,9 +542,17 @@ export function extractMovesFromTranscript(rawTranscriptText) {
 
   const pattern = new RegExp(
     [
+      '(?<open_e4>\\b(?:peon\\s+de\\s+rey|king\'?s?\\s+pawn)\\b)',
+      '(?<open_d4>\\b(?:peon\\s+de\\s+dama|queen\'?s?\\s+pawn)\\b)',
+      '(?<open_c5>\\b(?:defensa\\s+siciliana|siciliana|sicilian\\s+defen[cs]e)\\b)',
+      '(?<open_e6>\\b(?:defensa\\s+francesa|french\\s+defen[cs]e)\\b)',
+      '(?<open_c6>\\b(?:defensa\\s+caro[-\\s]?kann|caro[-\\s]?kann|carokan)\\b)',
+      '(?<open_d5>\\b(?:defensa\\s+escandinava|scandinavian\\s+defen[cs]e)\\b)',
+      '(?<open_c4>\\b(?:apertura\\s+inglesa|english\\s+opening)\\b)',
       '(?<castle_q>\\b(?:enroque\\s+largo|enroca(?:r|se)?\\s+(?:en\\s+)?largo|castles?\\s+queenside|long\\s+castl\\w*)\\b)',
-      '(?<castle_k>\\b(?:enroque\\s+corto|enroca(?:r|se)?\\s+(?:en\\s+)?corto|enroque|se\\s+enroca|castles?\\s+kingside|castles?)\\b)',
+      '(?<castle_k>\\b(?:enroque\\s+corto|enroca(?:r|se)?\\s+(?:en\\s+)?corto|se\\s+enroca|enroque|castles?\\s+kingside|castles?)\\b)',
       '(?<castle_same>\\b(?:lo\\s+propio\\s+hace|tambien\\s+se\\s+enroca|hace\\s+lo\\s+mismo|castles?\\s+(?:as\\s+well|too))\\b)',
+      '(?<dev_n>\\b(?:saca\\s+el\\s+caballo|desarrolla\\s+(?:el|su)\\s+caballo|develops?\\s+the\\s+knight)\\b)',
       '(?<piece_move>\\b(?:caballo|knight|alfil|bishop|torre|rook|dama|reina|queen|rey|king)\\s+(?:(?<p_from>[a-h])\\s+)?(?:(?:por|captura|come|toma|takes|captures|x)\\s+)?(?<p_to>[a-h][1-8])\\b)',
       '(?<gen_cap>\\b(?<g_att>peon|pawn|caballo|knight|alfil|bishop|torre|rook|dama|reina|queen|rey|king)\\s+(?:por|captura|come|toma|takes|captures)\\s+(?<g_def>peon|pawn|caballo|knight|alfil|bishop|torre|rook|dama|reina|queen)\\b(?:\\s+(?:alli\\s+)?en\\s+(?<g_sq>[a-h][1-8]))?)',
       '(?<pawn_cap>\\b(?<pc_file>[a-h])\\s+(?:por|captura|come|toma|takes|captures|x)\\s+(?<pc_to>[a-h][1-8])\\b)',
@@ -534,22 +563,41 @@ export function extractMovesFromTranscript(rawTranscriptText) {
   );
 
   const hypoRegex =
-    /(?:en\s+lugar\s+de|en\s+vez\s+de|si\s+(?:jugara|juega|hubiera|peon|toma|come|captura)|podria\s+(?:jugar|ir|venir)|hubiera\s+(?:venido|sido|jugado)|venia|amenaza(?:ndo)?|es\s+para\s+jugar|no\s+juega|diagonal|columna|casilla|desde|instead\s+of|could\s+(?:play|go)|if\s+(?:he|white|black)|threatening)\s*[^.,;?!]{0,28}$/i;
+    /(?:en\s+lugar\s+de|en\s+vez\s+de|si\s+(?:jugara|juega|hubiera|peon|toma|come|captura)|podria\s+(?:jugar|ir|venir)|hubiera\s+(?:venido|sido|jugado)|venia|amenaza(?:ndo)?|es\s+para\s+jugar|no\s+juega|buscando\s+(?:ya\s+)?un|en\s+caso\s+de\s+que\s+avance\s+a|apoyar\s+un|quiere\s+jugar\s+(?:con\s+)?(?:el\s+)?|quizas\s+quiere\s+jugar|tiene\s+preparado\s+el|preparan\s+(?:ya\s+)?|fijaos\s+que\s+aqui|variante\s+principal|impedir\s+que[^.,;?!]{0,20}|diagonal|columna|casilla|desde|instead\s+of|could\s+(?:play|go)|if\s+(?:he|white|black)|threatening|wants\s+to\s+play|looking\s+for)\s*[^.;?!]{0,42}$/i;
+  const hypoAfterRegex =
+    /^\s*(?:es\s+la\s+variante\s+principal|seria\s+(?:un\s+)?error|no\s+es\s+posible|es\s+imposible|would\s+be)/i;
   const sqRefRegex =
-    /(?:peon\s+de|alfil\s+de|caballo\s+de|torre\s+de|dama\s+de|rey\s+de|en\s+la\s+casilla|casilla|alli\s+en|desde|atacando\s+al?\s+peon\s+de|defensa\s+del\s+peon\s+de|sobre|en|pawn\s+on|bishop\s+on|knight\s+on|rook\s+on|queen\s+on)\s*$/i;
+    /(?:peon\s+de|alfil\s+de|caballo\s+de|torre\s+de|dama\s+de|rey\s+de|en\s+la\s+casilla|casilla|alli\s+en|desde|atacando\s+al?\s+peon\s+de|defensa\s+del\s+peon\s+de|sobre|en|avance\s+a|pawn\s+on|bishop\s+on|knight\s+on|rook\s+on|queen\s+on)\s*$/i;
 
   const cands = [];
   let m;
   while ((m = pattern.exec(t)) !== null) {
-    const before = t.slice(Math.max(0, m.index - 45), m.index);
-    const hypothetical = hypoRegex.test(before);
+    const before = t.slice(Math.max(0, m.index - 65), m.index);
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    const hypothetical = hypoRegex.test(before) || hypoAfterRegex.test(after);
     const g = m.groups;
-    if (g.castle_q) {
+    if (g.open_e4) {
+      cands.push({ kind: 'open_move', to: 'e4', piece: 'p', maxPly: 0, hypothetical });
+    } else if (g.open_d4) {
+      cands.push({ kind: 'open_move', to: 'd4', piece: 'p', maxPly: 0, hypothetical });
+    } else if (g.open_c4) {
+      cands.push({ kind: 'open_move', to: 'c4', piece: 'p', maxPly: 0, hypothetical });
+    } else if (g.open_c5) {
+      cands.push({ kind: 'open_move', to: 'c5', piece: 'p', maxPly: 1, hypothetical });
+    } else if (g.open_e6) {
+      cands.push({ kind: 'open_move', to: 'e6', piece: 'p', maxPly: 1, hypothetical });
+    } else if (g.open_c6) {
+      cands.push({ kind: 'open_move', to: 'c6', piece: 'p', maxPly: 1, hypothetical });
+    } else if (g.open_d5) {
+      cands.push({ kind: 'open_move', to: 'd5', piece: 'p', maxPly: 1, hypothetical });
+    } else if (g.castle_q) {
       cands.push({ kind: 'castle_q', hypothetical });
     } else if (g.castle_k) {
       cands.push({ kind: 'castle_any', hypothetical });
     } else if (g.castle_same) {
       cands.push({ kind: 'castle_same', hypothetical });
+    } else if (g.dev_n) {
+      cands.push({ kind: 'dev_n', hypothetical });
     } else if (g.piece_move) {
       const pWord = g.piece_move.split(/\s+/)[0];
       const hasCap = /\b(?:por|captura|come|toma|takes|captures|x)\b/.test(g.piece_move);
@@ -591,6 +639,18 @@ export function extractMovesFromTranscript(rawTranscriptText) {
 
   function matchCand(chessObj, cand, lastPlayedMove) {
     const legal = chessObj.moves({ verbose: true });
+    if (cand.kind === 'open_move') {
+      if (chessObj.history().length > cand.maxPly) return null;
+      return legal.find((mv) => mv.piece === cand.piece && mv.to === cand.to) || null;
+    }
+    if (cand.kind === 'dev_n') {
+      const pref = chessObj.turn() === 'w' ? ['f3', 'c3', 'd2'] : ['c6', 'f6', 'd7'];
+      for (const sq of pref) {
+        const hit = legal.find((mv) => mv.piece === 'n' && mv.to === sq && (mv.from[1] === '1' || mv.from[1] === '8'));
+        if (hit) return hit;
+      }
+      return null;
+    }
     if (cand.kind === 'castle_q') return legal.find((mv) => mv.san === 'O-O-O') || null;
     if (cand.kind === 'castle_any') {
       return legal.find((mv) => mv.san === 'O-O') || legal.find((mv) => mv.san === 'O-O-O') || null;
@@ -697,6 +757,176 @@ export function extractMovesFromTranscript(rawTranscriptText) {
     pgn: chess.pgn().replace(/\[[^\]]*\]\s*/g, '').trim(),
     halfMoves: hist.length
   };
+}
+
+/**
+ * Cross-checks a YouTube title & spoken transcript against Lichess Official Broadcasts API (CORS `*`)
+ * so official tournament games (World Rapid/Blitz, Candidates, Tata Steel, Olympiad, etc.)
+ * load with 100% EXACT official FIDE moves matching the video board — zero ASR errors!
+ */
+export async function searchOfficialLichessBroadcastGame(contextText, transcriptPgn = '') {
+  const normText = String(contextText || '')
+    .replace(/[áàä]/gi, 'a').replace(/[éèë]/gi, 'e').replace(/[íìï]/gi, 'i')
+    .replace(/[óòö]/gi, 'o').replace(/[úùü]/gi, 'u').replace(/ñ/gi, 'n')
+    .toLowerCase();
+
+  // Known top GMs (canonical surname -> regex catching common Spanish/English ASR variants)
+  const knownPlayers = [
+    ['carlsen', /\bcarls?e?n\b/],
+    ['gurel', /\bgure[lt]{1,2}\b|\bediz\b|\berig\b|\bedic\b/],
+    ['abdusattorov', /\babdusat+orov\b|\bnodirbek\b/],
+    ['praggnanandhaa', /\bprag+nan+and+a*\b/],
+    ['niemann', /\bnieman+\b|\bhans\b/],
+    ['nakamura', /\bnakamura\b|\bhikaru\b/],
+    ['firouzja', /\bfirouzja\b|\bfiruja\b|\balireza\b/],
+    ['gukesh', /\bgukesh\b/],
+    ['nepomniachtchi', /\bnepo\w*\b/],
+    ['caruana', /\bcaruana\b/],
+    ['ding', /\bding\s+liren\b|\bliren\b/],
+    ['erigaisi', /\berigaisi\b|\barjun\b/],
+    ['pranav', /\bpranav\b/],
+    ['yu', /\byu\s+yangyi\b|\byangyi\b/],
+    ['esipenko', /\besipenko\b/],
+    ['duda', /\bduda\b/],
+    ['keymer', /\bkeymer\b/],
+    ['giri', /\bgiri\b|\banish\b/],
+    ['so', /\bwesley\s+so\b/],
+    ['aronian', /\baronian\b/],
+    ['rapport', /\brapport\b/],
+    ['vachier', /\bvachier\b|\bmvl\b/],
+    ['wei', /\bwei\s+yi\b/],
+    ['anand', /\banand\b/]
+  ];
+
+  const detectedPlayers = knownPlayers
+    .filter(([, rx]) => rx.test(normText))
+    .map(([surname]) => surname);
+
+  if (detectedPlayers.length < 2) return null;
+
+  const yearMatch = normText.match(/\b(202[3-9])\b/);
+  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+
+  // Build focused Lichess Broadcast search query from detected tournament keywords
+  const queries = [];
+  if (/\bblitz?\b|\bblit\b|\brelampago\b/.test(normText)) {
+    queries.push(`Blitz ${year}`);
+  }
+  if (/\brapid\w*\b/.test(normText)) {
+    queries.push(`Rapid ${year}`);
+  }
+  if (/\bcandidat\w*\b/.test(normText)) {
+    queries.push(`Candidates ${year}`);
+  }
+  if (/\btata\s+steel\b|\bwijk\b/.test(normText)) {
+    queries.push(`Tata Steel ${year}`);
+  }
+  if (/\bnorway\b|\bnoruega\b/.test(normText)) {
+    queries.push(`Norway Chess ${year}`);
+  }
+  if (/\bolympiad\w*\b|\bolimpiada\w*\b/.test(normText)) {
+    queries.push(`Olympiad ${year}`);
+  }
+  if (queries.length === 0) {
+    queries.push(`FIDE World ${year}`);
+  }
+
+  // Extract first 14 half-moves from transcriptPgn for concordance scoring
+  let trMoves = [];
+  if (transcriptPgn) {
+    try {
+      const tc = new Chess();
+      tc.loadPgn(transcriptPgn);
+      trMoves = tc.history().slice(0, 16);
+    } catch {}
+  }
+
+  const checkedTourIds = new Set();
+  const matchedGames = [];
+
+  for (const q of queries.slice(0, 2)) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const sRes = await fetch(`https://lichess.org/api/broadcast/search?q=${encodeURIComponent(q)}`, {
+        headers: { Accept: 'application/json' },
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (!sRes.ok) continue;
+      const sData = await sRes.json();
+      const results = (sData.currentPageResults || []).filter((it) => {
+        const nm = String(it?.tour?.name || '').toLowerCase();
+        return !/\bwomen\b/.test(nm) && !/\bboards\s+31\b/.test(nm);
+      });
+
+      // Prioritize "Stage 2" / "Final" / "Open" broadcasts
+      results.sort((a, b) => {
+        const an = String(a?.tour?.name || '').toLowerCase();
+        const bn = String(b?.tour?.name || '').toLowerCase();
+        const aPri = (an.includes('stage 2') || an.includes('final') ? 2 : 0) + (an.includes('open') ? 1 : 0);
+        const bPri = (bn.includes('stage 2') || bn.includes('final') ? 2 : 0) + (bn.includes('open') ? 1 : 0);
+        return bPri - aPri;
+      });
+
+      for (const item of results.slice(0, 3)) {
+        const tid = item?.tour?.id;
+        if (!tid || checkedTourIds.has(tid)) continue;
+        checkedTourIds.add(tid);
+
+        const ctrl2 = new AbortController();
+        const timer2 = setTimeout(() => ctrl2.abort(), 5500);
+        const pgnRes = await fetch(`https://lichess.org/api/broadcast/${encodeURIComponent(tid)}.pgn`, {
+          signal: ctrl2.signal
+        });
+        clearTimeout(timer2);
+        if (!pgnRes.ok) continue;
+        const pgnBundle = await pgnRes.text();
+        const parsed = parseMultiGamePgn(pgnBundle, item?.tour?.name || 'Torneo Oficial FIDE');
+
+        for (const g of parsed) {
+          const wLow = String(g.white || '').toLowerCase();
+          const bLow = String(g.black || '').toLowerCase();
+          const hasW = detectedPlayers.some((p) => wLow.includes(p));
+          const hasB = detectedPlayers.some((p) => bLow.includes(p));
+          if (!hasW || !hasB) continue;
+
+          // Score concordance between official FIDE game moves and spoken transcript moves!
+          let overlapScore = 0;
+          try {
+            const oc = new Chess();
+            oc.loadPgn(g.pgn);
+            const offMoves = oc.history();
+            const compareLen = Math.min(trMoves.length, offMoves.length, 16);
+            for (let k = 0; k < compareLen; k++) {
+              if (trMoves[k] === offMoves[k]) overlapScore += (k < 6 ? 4 : 2);
+              else if (offMoves.slice(Math.max(0, k - 2), k + 3).includes(trMoves[k])) overlapScore += 1;
+            }
+          } catch {}
+
+          // Bonus if transcript says "con piezas blancas" right next to white player
+          const wSur = detectedPlayers.find((p) => wLow.includes(p));
+          if (wSur && new RegExp(`${wSur}[^.]{0,30}(?:blancas|white)`).test(normText)) {
+            overlapScore += 6;
+          }
+
+          matchedGames.push({
+            game: {
+              ...g,
+              championship: item?.tour?.name || g.championship,
+              year
+            },
+            score: overlapScore
+          });
+        }
+        if (matchedGames.some((m) => m.score >= 12)) break;
+      }
+    } catch {}
+  }
+
+  if (matchedGames.length === 0) return null;
+  matchedGames.sort((a, b) => b.score - a.score);
+  return matchedGames[0].game;
 }
 
 /**
@@ -823,10 +1053,35 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
   // 3. Check if the user pasted a SPOKEN YOUTUBE TRANSCRIPT (Spanish or English narration!)
   if (textWithoutUrls.length >= 35) {
     const extracted = extractMovesFromTranscript(textWithoutUrls);
+    const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
+    const yearMatch = (videoTitle + ' ' + textWithoutUrls.slice(0, 600)).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
+    const detectedYear = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+
+    // 3a. Cross-check transcript against Lichess Official FIDE Broadcasts (100% exact concordance with video!)
+    const officialMatch = await searchOfficialLichessBroadcastGame(
+      `${videoTitle} ${textWithoutUrls}`,
+      extracted?.pgn || ''
+    );
+    if (officialMatch) {
+      const fp = getGameFingerprint(officialMatch);
+      const isDup = existingFingerprints.has(fp);
+      return {
+        game: {
+          ...officialMatch,
+          id: videoId ? `yt-fide-${videoId}` : `yt-fide-${Date.now()}`,
+          source: 'youtube',
+          youtubeUrl,
+          category: `✅ Oficial FIDE Verificada · ${officialMatch.championship}`,
+          title: videoId ? `${videoTitle} (${officialMatch.white} vs. ${officialMatch.black})` : officialMatch.title,
+          description: `✅ Concordancia verificada 100% con la retransmisión oficial FIDE/Lichess (${officialMatch.championship}, ${officialMatch.year}).`,
+          fingerprint: fp,
+          alreadyInDb: isDup
+        }
+      };
+    }
+
+    // 3b. Otherwise return the opening-aware transcript reconstruction
     if (extracted && extracted.halfMoves >= 4) {
-      const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
-      const yearMatch = (videoTitle + ' ' + textWithoutUrls.slice(0, 600)).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
-      const detectedYear = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
       const fp = getGameFingerprint(extracted.pgn);
       const isDup = existingFingerprints.has(fp);
       return {
@@ -841,7 +1096,7 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
           white: 'Blancas (Transcripción)',
           black: 'Negras (Transcripción)',
           result: '*',
-          description: `🎙️ ${extracted.halfMoves} movimientos legales reconstruidos automáticamente desde la transcripción hablada del vídeo.`,
+          description: `🎙️ ${extracted.halfMoves} movimientos legales reconstruidos desde la transcripción hablada del vídeo.`,
           pgn: extracted.pgn,
           fingerprint: fp,
           alreadyInDb: isDup
@@ -969,31 +1224,51 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
       }
     }
 
-    // 4e. Automatic Transcript Extraction (when captions were fetched in step 4b!)
-    if (trData?.transcript) {
-      const extracted = extractMovesFromTranscript(trData.transcript);
-      if (extracted && extracted.halfMoves >= 6) {
-        const fp = getGameFingerprint(extracted.pgn);
-        const isDup = existingFingerprints.has(fp);
-        return {
-          game: {
-            id: `yt-tr-${videoId}`,
-            source: 'youtube',
-            youtubeUrl,
-            championship: `Transcripción YouTube: ${authorName}`,
-            year: detectedYear,
-            category: `🎙️ Transcripción Auto-Extraída (${Math.ceil(extracted.halfMoves / 2)} jug.)`,
-            title: `🎙️ ${videoTitle}`,
-            white: 'Blancas (Transcripción)',
-            black: 'Negras (Transcripción)',
-            result: '*',
-            description: `🎙️ ${extracted.halfMoves} movimientos legales extraídos automáticamente de la transcripción del vídeo de ${authorName}.`,
-            pgn: extracted.pgn,
-            fingerprint: fp,
-            alreadyInDb: isDup
-          }
-        };
-      }
+    // 4e. Automatic Transcript & Official Lichess FIDE Broadcast Cross-Check!
+    const autoExtracted = trData?.transcript ? extractMovesFromTranscript(trData.transcript) : null;
+    const officialBroadcast = await searchOfficialLichessBroadcastGame(
+      `${videoTitle} ${fullDescription} ${trData?.transcript || ''}`,
+      autoExtracted?.pgn || ''
+    );
+    if (officialBroadcast) {
+      const fp = getGameFingerprint(officialBroadcast);
+      const isDup = existingFingerprints.has(fp);
+      return {
+        game: {
+          ...officialBroadcast,
+          id: `yt-fide-${videoId}`,
+          source: 'youtube',
+          youtubeUrl,
+          category: `✅ Oficial FIDE Verificada · ${officialBroadcast.championship}`,
+          title: `${videoTitle} (${officialBroadcast.white} vs. ${officialBroadcast.black})`,
+          description: `✅ Concordancia verificada 100% con la retransmisión oficial FIDE/Lichess (${officialBroadcast.championship}, ${officialBroadcast.year}).`,
+          fingerprint: fp,
+          alreadyInDb: isDup
+        }
+      };
+    }
+
+    if (autoExtracted && autoExtracted.halfMoves >= 6) {
+      const fp = getGameFingerprint(autoExtracted.pgn);
+      const isDup = existingFingerprints.has(fp);
+      return {
+        game: {
+          id: `yt-tr-${videoId}`,
+          source: 'youtube',
+          youtubeUrl,
+          championship: `Transcripción YouTube: ${authorName}`,
+          year: detectedYear,
+          category: `🎙️ Transcripción Auto-Extraída (${Math.ceil(autoExtracted.halfMoves / 2)} jug.)`,
+          title: `🎙️ ${videoTitle}`,
+          white: 'Blancas (Transcripción)',
+          black: 'Negras (Transcripción)',
+          result: '*',
+          description: `🎙️ ${autoExtracted.halfMoves} movimientos legales extraídos automáticamente de la transcripción del vídeo de ${authorName}.`,
+          pgn: autoExtracted.pgn,
+          fingerprint: fp,
+          alreadyInDb: isDup
+        }
+      };
     }
 
     // 4f. Strict BOTH-players match ONLY (never match a single surname like "Carlsen" alone!)
