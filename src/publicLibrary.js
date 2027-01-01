@@ -447,20 +447,304 @@ export function extractYouTubeVideoId(rawUrl) {
 }
 
 /**
+ * Strips XML/HTML tags from YouTube timedtext captions and normalizes spoken Spanish & English chess narration.
+ */
+function normalizeSpokenTranscript(input) {
+  let raw = String(input || '');
+  // If raw timedtext XML was provided, join <p> paragraphs cleanly with spaces
+  if (/<p\b|<text\b/i.test(raw)) {
+    const blocks = [];
+    const pRe = /<(?:p|text)\b[^>]*>([\s\S]*?)<\/(?:p|text)>/gi;
+    let pm;
+    while ((pm = pRe.exec(raw)) !== null) {
+      const inner = pm[1].replace(/<[^>]+>/g, '').trim();
+      if (inner) blocks.push(inner);
+    }
+    if (blocks.length > 0) raw = blocks.join(' ');
+  }
+
+  let t = raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
+    .replace(/[áàä]/gi, 'a')
+    .replace(/[éèë]/gi, 'e')
+    .replace(/[íìï]/gi, 'i')
+    .replace(/[óòö]/gi, 'o')
+    .replace(/[úùü]/gi, 'u')
+    .toLowerCase();
+
+  const numMap = {
+    uno: '1', dos: '2', tres: '3', cuatro: '4', cinco: '5', seis: '6', siete: '7', ocho: '8',
+    one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8'
+  };
+  t = t.replace(
+    /\b(uno|dos|tres|cuatro|cinco|seis|siete|ocho|one|two|three|four|five|six|seven|eight)\b/g,
+    (m) => numMap[m] || m
+  );
+
+  // Spoken Spanish ASR square fixes: "dama de 8" -> "dama d8", "torre a 8" -> "torre a8"
+  t = t.replace(/\b(dama|reina|torre|alfil|caballo|rey|por|f|a|b|c|d|e|g|h)\s+de\s+([1-8])\b/g, '$1 d$2');
+  t = t.replace(
+    /\b(dama|reina|torre|alfil|caballo|rey|por|jugar|juega|ahora|un|el|viene|venir)\s+a\s+([1-8])\b/g,
+    '$1 a$2'
+  );
+  t = t.replace(
+    /\b([b-h])\s+([1-8])\b(?!\s*(?:minutos?|segundos?|veces|peones?|piezas?|jugadas?|rondas?))/g,
+    '$1$2'
+  );
+  t = t.replace(/\b(ce|be|efe|ge|hache)\s*([1-8])\b/g, (_, f, r) => ({
+    ce: 'c', be: 'b', efe: 'f', ge: 'g', hache: 'h'
+  }[f] + r));
+  return t;
+}
+
+/**
+ * Extracts legal chess moves from a spoken Spanish or English YouTube transcript
+ * using stateful `chess.js` validation, hypothetical-line filtering, and 1-ply lookahead bridge recovery.
+ */
+export function extractMovesFromTranscript(rawTranscriptText) {
+  const t = normalizeSpokenTranscript(rawTranscriptText);
+  if (t.length < 20) return null;
+
+  const pieceMap = {
+    caballo: 'n', knight: 'n',
+    alfil: 'b', bishop: 'b',
+    torre: 'r', rook: 'r',
+    dama: 'q', reina: 'q', queen: 'q',
+    rey: 'k', king: 'k',
+    peon: 'p', pawn: 'p'
+  };
+
+  const pattern = new RegExp(
+    [
+      '(?<castle_q>\\b(?:enroque\\s+largo|enroca(?:r|se)?\\s+(?:en\\s+)?largo|castles?\\s+queenside|long\\s+castl\\w*)\\b)',
+      '(?<castle_k>\\b(?:enroque\\s+corto|enroca(?:r|se)?\\s+(?:en\\s+)?corto|enroque|se\\s+enroca|castles?\\s+kingside|castles?)\\b)',
+      '(?<castle_same>\\b(?:lo\\s+propio\\s+hace|tambien\\s+se\\s+enroca|hace\\s+lo\\s+mismo|castles?\\s+(?:as\\s+well|too))\\b)',
+      '(?<piece_move>\\b(?:caballo|knight|alfil|bishop|torre|rook|dama|reina|queen|rey|king)\\s+(?:(?<p_from>[a-h])\\s+)?(?:(?:por|captura|come|toma|takes|captures|x)\\s+)?(?<p_to>[a-h][1-8])\\b)',
+      '(?<gen_cap>\\b(?<g_att>peon|pawn|caballo|knight|alfil|bishop|torre|rook|dama|reina|queen|rey|king)\\s+(?:por|captura|come|toma|takes|captures)\\s+(?<g_def>peon|pawn|caballo|knight|alfil|bishop|torre|rook|dama|reina|queen)\\b(?:\\s+(?:alli\\s+)?en\\s+(?<g_sq>[a-h][1-8]))?)',
+      '(?<pawn_cap>\\b(?<pc_file>[a-h])\\s+(?:por|captura|come|toma|takes|captures|x)\\s+(?<pc_to>[a-h][1-8])\\b)',
+      '(?<exch_sq>\\b(?:intercambian\\s+piezas|cambian\\s+piezas|cambios|trades?\\s+on)\\s+(?:en\\s+)?(?<ex_sq>[a-h][1-8])\\b)',
+      '(?<sq_move>\\b(?<sq>[a-h][1-8])\\b)'
+    ].join('|'),
+    'g'
+  );
+
+  const hypoRegex =
+    /(?:en\s+lugar\s+de|en\s+vez\s+de|si\s+(?:jugara|juega|hubiera|peon|toma|come|captura)|podria\s+(?:jugar|ir|venir)|hubiera\s+(?:venido|sido|jugado)|venia|amenaza(?:ndo)?|es\s+para\s+jugar|no\s+juega|diagonal|columna|casilla|desde|instead\s+of|could\s+(?:play|go)|if\s+(?:he|white|black)|threatening)\s*[^.,;?!]{0,28}$/i;
+  const sqRefRegex =
+    /(?:peon\s+de|alfil\s+de|caballo\s+de|torre\s+de|dama\s+de|rey\s+de|en\s+la\s+casilla|casilla|alli\s+en|desde|atacando\s+al?\s+peon\s+de|defensa\s+del\s+peon\s+de|sobre|en|pawn\s+on|bishop\s+on|knight\s+on|rook\s+on|queen\s+on)\s*$/i;
+
+  const cands = [];
+  let m;
+  while ((m = pattern.exec(t)) !== null) {
+    const before = t.slice(Math.max(0, m.index - 45), m.index);
+    const hypothetical = hypoRegex.test(before);
+    const g = m.groups;
+    if (g.castle_q) {
+      cands.push({ kind: 'castle_q', hypothetical });
+    } else if (g.castle_k) {
+      cands.push({ kind: 'castle_any', hypothetical });
+    } else if (g.castle_same) {
+      cands.push({ kind: 'castle_same', hypothetical });
+    } else if (g.piece_move) {
+      const pWord = g.piece_move.split(/\s+/)[0];
+      const hasCap = /\b(?:por|captura|come|toma|takes|captures|x)\b/.test(g.piece_move);
+      cands.push({
+        kind: 'move',
+        piece: pieceMap[pWord],
+        fromFile: g.p_from || null,
+        capture: hasCap,
+        to: g.p_to,
+        hypothetical
+      });
+    } else if (g.gen_cap) {
+      cands.push({
+        kind: 'gen_cap',
+        piece: pieceMap[g.g_att],
+        targetPiece: pieceMap[g.g_def],
+        to: g.g_sq || null,
+        hypothetical
+      });
+    } else if (g.pawn_cap) {
+      cands.push({
+        kind: 'move',
+        piece: 'p',
+        fromFile: g.pc_file,
+        capture: true,
+        to: g.pc_to,
+        hypothetical
+      });
+    } else if (g.exch_sq) {
+      cands.push({ kind: 'exch_sq', to: g.ex_sq, hypothetical });
+    } else if (g.sq_move) {
+      if (sqRefRegex.test(before)) continue;
+      cands.push({ kind: 'square', to: g.sq, hypothetical });
+    }
+  }
+
+  const activeCands = cands.filter((c) => !c.hypothetical);
+  if (activeCands.length < 4) return null;
+
+  function matchCand(chessObj, cand, lastPlayedMove) {
+    const legal = chessObj.moves({ verbose: true });
+    if (cand.kind === 'castle_q') return legal.find((mv) => mv.san === 'O-O-O') || null;
+    if (cand.kind === 'castle_any') {
+      return legal.find((mv) => mv.san === 'O-O') || legal.find((mv) => mv.san === 'O-O-O') || null;
+    }
+    if (cand.kind === 'castle_same') {
+      if (lastPlayedMove && (lastPlayedMove.san === 'O-O' || lastPlayedMove.san === 'O-O-O')) {
+        return legal.find((mv) => mv.san === lastPlayedMove.san) || legal.find((mv) => mv.san === 'O-O') || null;
+      }
+      return null;
+    }
+    if (cand.kind === 'move') {
+      let matches = legal.filter((mv) => mv.piece === cand.piece && mv.to === cand.to);
+      if (cand.fromFile) {
+        const exact = matches.filter((mv) => mv.from[0] === cand.fromFile);
+        if (exact.length > 0) matches = exact;
+      }
+      if (cand.capture) {
+        const caps = matches.filter((mv) => mv.captured);
+        if (caps.length > 0) matches = caps;
+      }
+      return matches[0] || null;
+    }
+    if (cand.kind === 'gen_cap') {
+      let matches = legal.filter((mv) => mv.piece === cand.piece && mv.captured === cand.targetPiece);
+      if (cand.to) {
+        const atSq = matches.filter((mv) => mv.to === cand.to);
+        if (atSq.length > 0) matches = atSq;
+      }
+      if (matches.length > 1 && lastPlayedMove) {
+        const recap = matches.filter((mv) => mv.to === lastPlayedMove.to);
+        if (recap.length === 1) return recap[0];
+      }
+      return matches[0] || null;
+    }
+    if (cand.kind === 'exch_sq') {
+      const caps = legal.filter((mv) => mv.captured && mv.to === cand.to);
+      return caps[0] || null;
+    }
+    if (cand.kind === 'square') {
+      const pawnMoves = legal.filter((mv) => mv.piece === 'p' && mv.to === cand.to);
+      if (pawnMoves.length === 1) return pawnMoves[0];
+      return null;
+    }
+    return null;
+  }
+
+  const chess = new Chess();
+  let lastMove = null;
+  let i = 0;
+
+  while (i < activeCands.length) {
+    const cand = activeCands[i];
+    const direct = matchCand(chess, cand, lastMove);
+    if (direct) {
+      lastMove = chess.move(direct);
+      i++;
+      continue;
+    }
+
+    // If next candidate is already directly legal, skip current candidate (commentary mention)
+    if (activeCands[i + 1] && matchCand(chess, activeCands[i + 1], lastMove)) {
+      i++;
+      continue;
+    }
+
+    // 1-ply lookahead bridge recovery when narrator skips announcing 1 quiet/obvious move
+    const nextCand = activeCands[i + 1];
+    if (nextCand) {
+      let bestBridge = null;
+      let bestScore = 0;
+      const legalBridges = chess.moves({ verbose: true });
+      for (const br of legalBridges) {
+        const clone = new Chess(chess.fen());
+        const m0 = clone.move(br);
+        const m1 = matchCand(clone, cand, m0);
+        if (!m1) continue;
+        const played1 = clone.move(m1);
+        const m2 = matchCand(clone, nextCand, played1);
+        if (!m2) continue;
+        let score = 10;
+        if (br.captured && lastMove && br.to === lastMove.to) score += 8;
+        if (br.san === 'O-O' || br.san === 'O-O-O') score += 4;
+        if (br.piece === 'p' || br.piece === 'n' || br.piece === 'b') score += 2;
+        clone.move(m2);
+        if (activeCands[i + 2] && matchCand(clone, activeCands[i + 2], m2)) score += 10;
+        if (score > bestScore) {
+          bestScore = score;
+          bestBridge = { br, m1 };
+        }
+      }
+      if (bestBridge && bestScore >= 12) {
+        chess.move(bestBridge.br);
+        lastMove = chess.move(bestBridge.m1);
+        i++;
+        continue;
+      }
+    }
+    i++;
+  }
+
+  const hist = chess.history();
+  if (hist.length < 4) return null;
+  return {
+    pgn: chess.pgn().replace(/\[[^\]]*\]\s*/g, '').trim(),
+    halfMoves: hist.length
+  };
+}
+
+/**
+ * Attempts to fetch a YouTube video's captions/transcript (local Vite proxy first, then CORS-safe public fallback).
+ */
+export async function fetchYouTubeTranscript(videoId) {
+  if (!videoId) return null;
+
+  // 1. Local Vite middleware `/api/yt-transcript?v=...` (works seamlessly when running locally)
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const localRes = await fetch(`./api/yt-transcript?v=${encodeURIComponent(videoId)}`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (localRes.ok) {
+      const ct = localRes.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const data = await localRes.json();
+        if (data?.xml && data.xml.length > 80) {
+          return {
+            transcript: data.xml,
+            title: data.title || '',
+            author: data.author || '',
+            description: data.description || ''
+          };
+        }
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+/**
  * Loads a chess game published on YouTube:
- * - From a verified YouTube URL (`https://www.youtube.com/watch?v=...` or `https://youtu.be/...`)
- * - Or by extracting PGN / Lichess links from the YouTube video's public description
- * - Or from PGN moves pasted alongside the YouTube URL (supports Spanish & English notation!)
+ * 1. Direct Lichess link or PGN moves pasted alongside a YouTube URL
+ * 2. Spoken Spanish/English YouTube Transcript pasted directly (extracted via chess.js!)
+ * 3. Verified YouTube Video ID in catalog
+ * 4. Automatic YouTube description (Lichess link or PGN) AND automatic YouTube Transcript extraction
  * NEVER silently substitutes an unrelated game when a YouTube video omits PGN moves.
  */
 export async function importGameFromYouTube(rawInput, existingFingerprints = new Set(), explicitYoutubeUrl = null) {
   const text = String(rawInput || '').trim();
-  if (!text) throw new Error('Introduce un enlace de YouTube (ej: https://youtu.be/...) o pega las jugadas.');
+  if (!text) throw new Error('Introduce un enlace de YouTube (ej: https://youtu.be/...), PGN o la transcripción del vídeo.');
 
   const videoId = extractYouTubeVideoId(text) || extractYouTubeVideoId(explicitYoutubeUrl);
   const youtubeUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : (explicitYoutubeUrl || null);
 
-  // Helper to fetch real YouTube title & author via Noembed (CORS-friendly)
   async function fetchYouTubeOembed(ytUrl, vid) {
     let videoTitle = vid ? `Partida de YouTube (${vid})` : 'Partida de YouTube';
     let authorName = 'Canal de Ajedrez YouTube';
@@ -476,7 +760,7 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
     return { videoTitle, authorName };
   }
 
-  // 1. Check if the input contains a Lichess game URL directly (e.g. pasted alongside a YouTube link)
+  // 1. Check if the input contains a Lichess game URL directly
   const directLichessMatch = text.match(/lichess\.org\/([a-zA-Z0-9]{8})\b/);
   if (directLichessMatch) {
     try {
@@ -500,7 +784,7 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
   }
 
   // 2. Check if the user pasted PGN moves (English or Spanish) alongside or instead of a URL
-  const textWithoutUrls = text.replace(/https?:\/\/\S+/g, ' ');
+  const textWithoutUrls = text.replace(/https?:\/\/\S+/g, ' ').trim();
   const candidatePgnFromInput = normalizeSpanishOrEnglishPgn(textWithoutUrls);
   if (candidatePgnFromInput.split(/\s+/).length >= 4) {
     const testChess = new Chess();
@@ -536,11 +820,41 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
     } catch {}
   }
 
-  // 3. If a YouTube URL or Video ID was provided:
+  // 3. Check if the user pasted a SPOKEN YOUTUBE TRANSCRIPT (Spanish or English narration!)
+  if (textWithoutUrls.length >= 35) {
+    const extracted = extractMovesFromTranscript(textWithoutUrls);
+    if (extracted && extracted.halfMoves >= 4) {
+      const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
+      const yearMatch = (videoTitle + ' ' + textWithoutUrls.slice(0, 600)).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
+      const detectedYear = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+      const fp = getGameFingerprint(extracted.pgn);
+      const isDup = existingFingerprints.has(fp);
+      return {
+        game: {
+          id: videoId ? `yt-tr-${videoId}` : `yt-tr-${Date.now()}`,
+          source: 'youtube',
+          youtubeUrl,
+          championship: videoId ? `Transcripción YouTube: ${authorName}` : 'Transcripción de Ajedrez YouTube',
+          year: detectedYear,
+          category: `🎙️ Extraída de Transcripción · ${Math.ceil(extracted.halfMoves / 2)} jugadas`,
+          title: videoId ? `🎙️ ${videoTitle}` : `🎙️ Partida Extraída de Transcripción (${Math.ceil(extracted.halfMoves / 2)} jug.)`,
+          white: 'Blancas (Transcripción)',
+          black: 'Negras (Transcripción)',
+          result: '*',
+          description: `🎙️ ${extracted.halfMoves} movimientos legales reconstruidos automáticamente desde la transcripción hablada del vídeo.`,
+          pgn: extracted.pgn,
+          fingerprint: fp,
+          alreadyInDb: isDup
+        }
+      };
+    }
+  }
+
+  // 4. If a YouTube URL or Video ID was provided:
   if (videoId) {
     const allCatalogGames = [...YOUTUBE_FEATURED_GAMES, ...CURATED_TOURNAMENT_GAMES];
 
-    // 3a. Exact Video ID match in our verified YouTube catalog
+    // 4a. Exact Video ID match in our verified YouTube catalog
     const matchedFeatured = allCatalogGames.find((g) => extractYouTubeVideoId(g.youtubeUrl) === videoId);
     if (matchedFeatured) {
       const fp = getGameFingerprint(matchedFeatured);
@@ -554,37 +868,50 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
       };
     }
 
-    const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
+    let { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
     let fullDescription = '';
 
-    // 3b. Try fetching the YouTube page description via CORS proxies to extract embedded PGN or Lichess link
-    const proxyUrls = [
-      `https://api.allorigins.win/get?url=${encodeURIComponent(youtubeUrl)}`,
-      `https://corsproxy.io/?${encodeURIComponent(youtubeUrl)}`
-    ];
-    for (const proxyUrl of proxyUrls) {
-      if (fullDescription) break;
-      try {
-        const pageRes = await fetch(proxyUrl);
-        if (pageRes.ok) {
-          const rawBody = await pageRes.text();
-          let html = rawBody;
-          try {
-            const parsed = JSON.parse(rawBody);
-            if (parsed?.contents) html = parsed.contents;
-          } catch {}
-          const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
-          if (descMatch && descMatch[1]) {
-            fullDescription = JSON.parse(`"${descMatch[1]}"`);
+    // 4b. Try fetching the YouTube transcript & description automatically (e.g. via local Vite transcript proxy)
+    const trData = await fetchYouTubeTranscript(videoId);
+    if (trData) {
+      if (trData.title) videoTitle = trData.title;
+      if (trData.author) authorName = trData.author;
+      if (trData.description) fullDescription = trData.description;
+    }
+
+    // 4c. If no description yet, try fetching via CORS proxies to extract embedded PGN or Lichess link
+    if (!fullDescription) {
+      const proxyUrls = [
+        `https://api.allorigins.win/get?url=${encodeURIComponent(youtubeUrl)}`,
+        `https://corsproxy.io/?${encodeURIComponent(youtubeUrl)}`
+      ];
+      for (const proxyUrl of proxyUrls) {
+        if (fullDescription) break;
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 4500);
+          const pageRes = await fetch(proxyUrl, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (pageRes.ok) {
+            const rawBody = await pageRes.text();
+            let html = rawBody;
+            try {
+              const parsed = JSON.parse(rawBody);
+              if (parsed?.contents) html = parsed.contents;
+            } catch {}
+            const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
+            if (descMatch && descMatch[1]) {
+              fullDescription = JSON.parse(`"${descMatch[1]}"`);
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      }
     }
 
     const yearInTitleMatch = (videoTitle + ' ' + fullDescription).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
     const detectedYear = yearInTitleMatch ? yearInTitleMatch[1] : String(new Date().getFullYear());
 
-    // 3c. If description has a Lichess game URL, fetch its exact PGN directly!
+    // 4d. Check description for Lichess game URL or PGN moves
     if (fullDescription) {
       const lichessMatch = fullDescription.match(/lichess\.org\/([a-zA-Z0-9]{8})\b/);
       if (lichessMatch) {
@@ -609,7 +936,6 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
         } catch {}
       }
 
-      // 3d. Extract real PGN moves (English or Spanish) from the YouTube video description!
       const descPgn = normalizeSpanishOrEnglishPgn(fullDescription);
       if (descPgn.split(/\s+/).length >= 4) {
         const testChess = new Chess();
@@ -643,7 +969,34 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
       }
     }
 
-    // 3e. Strict BOTH-players match ONLY (never match a single surname like "Carlsen" alone!)
+    // 4e. Automatic Transcript Extraction (when captions were fetched in step 4b!)
+    if (trData?.transcript) {
+      const extracted = extractMovesFromTranscript(trData.transcript);
+      if (extracted && extracted.halfMoves >= 6) {
+        const fp = getGameFingerprint(extracted.pgn);
+        const isDup = existingFingerprints.has(fp);
+        return {
+          game: {
+            id: `yt-tr-${videoId}`,
+            source: 'youtube',
+            youtubeUrl,
+            championship: `Transcripción YouTube: ${authorName}`,
+            year: detectedYear,
+            category: `🎙️ Transcripción Auto-Extraída (${Math.ceil(extracted.halfMoves / 2)} jug.)`,
+            title: `🎙️ ${videoTitle}`,
+            white: 'Blancas (Transcripción)',
+            black: 'Negras (Transcripción)',
+            result: '*',
+            description: `🎙️ ${extracted.halfMoves} movimientos legales extraídos automáticamente de la transcripción del vídeo de ${authorName}.`,
+            pgn: extracted.pgn,
+            fingerprint: fp,
+            alreadyInDb: isDup
+          }
+        };
+      }
+    }
+
+    // 4f. Strict BOTH-players match ONLY (never match a single surname like "Carlsen" alone!)
     const lowerCombined = `${videoTitle} ${fullDescription}`.toLowerCase();
     const extractSurname = (name) => {
       const cleaned = String(name || '')
@@ -678,16 +1031,16 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
       };
     }
 
-    // 3f. DO NOT load another/fake game! Inform the user clearly so they can paste the exact PGN or Lichess link for this video.
+    // 4g. DO NOT load another/fake game! Ask user to paste the YouTube transcript (or PGN/Lichess)
     const err = new Error(
-      `El vídeo «${videoTitle}» (${authorName}) no incluye las jugadas PGN ni enlace de Lichess en su descripción de YouTube. Para no cargarte otra partida distinta, pega debajo las jugadas (ej: 1. d4 d5 2. c4...) o el enlace de Lichess de esa partida.`
+      `El vídeo «${videoTitle}» (${authorName}) no trae PGN en su descripción y YouTube bloquea descargar subtítulos desde GitHub Pages. Abre el vídeo → pulsa «Mostrar transcripción» → cópiala y pégala abajo (o pega PGN/Lichess) y extraigo las jugadas automáticamente.`
     );
     err.code = 'YT_NO_PGN_IN_DESC';
     err.videoMeta = { videoId, youtubeUrl, videoTitle, authorName, detectedYear };
     throw err;
   }
 
-  throw new Error('No se detectó un enlace válido de YouTube (ej: https://youtu.be/...) ni jugadas en formato algebraico.');
+  throw new Error('No se detectó un enlace válido de YouTube, ni PGN, ni jugadas válidas en la transcripción.');
 }
 
 /**

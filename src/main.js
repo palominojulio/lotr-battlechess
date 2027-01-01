@@ -2528,6 +2528,8 @@ async function loadYouTubeGameFromDirectUrl(rawUrlText, explicitYtUrl = null) {
     }
     if (err?.code === 'YT_NO_PGN_IN_DESC' && err.videoMeta) {
       pendingYoutubeUrlForPgn = err.videoMeta.youtubeUrl;
+      const openLink = document.getElementById('novelty-yt-open-for-transcript');
+      if (openLink && err.videoMeta.youtubeUrl) openLink.href = err.videoMeta.youtubeUrl;
       if (noveltyYtPgnFallback) noveltyYtPgnFallback.style.display = 'block';
       noveltyYtPgnInput?.focus();
     }
