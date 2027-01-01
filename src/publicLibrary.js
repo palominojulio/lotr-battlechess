@@ -805,30 +805,21 @@ export async function searchOfficialLichessBroadcastGame(contextText, transcript
   if (detectedPlayers.length < 2) return null;
 
   const yearMatch = normText.match(/\b(202[3-9])\b/);
-  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+  const nowYr = new Date().getFullYear();
+  const yearsToTry = yearMatch ? [yearMatch[1]] : [String(nowYr), String(nowYr - 1)];
 
-  // Build focused Lichess Broadcast search query from detected tournament keywords
+  // Build focused Lichess Broadcast search queries from detected tournament keywords
   const queries = [];
-  if (/\bblitz?\b|\bblit\b|\brelampago\b/.test(normText)) {
-    queries.push(`Blitz ${year}`);
-  }
-  if (/\brapid\w*\b/.test(normText)) {
-    queries.push(`Rapid ${year}`);
-  }
-  if (/\bcandidat\w*\b/.test(normText)) {
-    queries.push(`Candidates ${year}`);
-  }
-  if (/\btata\s+steel\b|\bwijk\b/.test(normText)) {
-    queries.push(`Tata Steel ${year}`);
-  }
-  if (/\bnorway\b|\bnoruega\b/.test(normText)) {
-    queries.push(`Norway Chess ${year}`);
-  }
-  if (/\bolympiad\w*\b|\bolimpiada\w*\b/.test(normText)) {
-    queries.push(`Olympiad ${year}`);
+  for (const yr of yearsToTry) {
+    if (/\bblitz?\b|\bblit\b|\brelampago\b/.test(normText)) queries.push({ q: `Blitz ${yr}`, year: yr });
+    if (/\brapid\w*\b/.test(normText)) queries.push({ q: `Rapid ${yr}`, year: yr });
+    if (/\bcandidat\w*\b/.test(normText)) queries.push({ q: `Candidates ${yr}`, year: yr });
+    if (/\btata\s+steel\b|\bwijk\b/.test(normText)) queries.push({ q: `Tata Steel ${yr}`, year: yr });
+    if (/\bnorway\b|\bnoruega\b/.test(normText)) queries.push({ q: `Norway Chess ${yr}`, year: yr });
+    if (/\bolympiad\w*\b|\bolimpiada\w*\b/.test(normText)) queries.push({ q: `Olympiad ${yr}`, year: yr });
   }
   if (queries.length === 0) {
-    queries.push(`FIDE World ${year}`);
+    for (const yr of yearsToTry) queries.push({ q: `FIDE World ${yr}`, year: yr });
   }
 
   // Extract first 14 half-moves from transcriptPgn for concordance scoring
@@ -844,7 +835,7 @@ export async function searchOfficialLichessBroadcastGame(contextText, transcript
   const checkedTourIds = new Set();
   const matchedGames = [];
 
-  for (const q of queries.slice(0, 2)) {
+  for (const { q, year } of queries.slice(0, 4)) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 5000);
