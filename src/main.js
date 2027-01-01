@@ -2465,12 +2465,16 @@ btnNoveltyAll?.addEventListener('click', () => {
   openStudyDialog();
 });
 
-// Direct YouTube Link Loader from the Main Screen (Right Sidebar & Floating Stepper Dock)
+// Direct YouTube Link Loader from the Main Screen (Right Sidebar)
 const noveltyYtUrlInput = document.getElementById('novelty-yt-url-input');
 const btnNoveltyYtUrlLoad = document.getElementById('btn-novelty-yt-url-load');
-const btnDockLoadYt = document.getElementById('btn-dock-load-yt');
+const noveltyYtStatus = document.getElementById('novelty-yt-status');
+const noveltyYtPgnFallback = document.getElementById('novelty-yt-pgn-fallback');
+const noveltyYtPgnInput = document.getElementById('novelty-yt-pgn-input');
+const btnNoveltyYtPgnApply = document.getElementById('btn-novelty-yt-pgn-apply');
+let pendingYoutubeUrlForPgn = null;
 
-async function loadYouTubeGameFromDirectUrl(rawUrlText) {
+async function loadYouTubeGameFromDirectUrl(rawUrlText, explicitYtUrl = null) {
   const cleanUrl = String(rawUrlText || '').trim();
   if (!cleanUrl) {
     noveltyYtUrlInput?.focus();
@@ -2480,14 +2484,30 @@ async function loadYouTubeGameFromDirectUrl(rawUrlText) {
     btnNoveltyYtUrlLoad.textContent = '⏳ Cargando...';
     btnNoveltyYtUrlLoad.disabled = true;
   }
+  if (noveltyYtStatus) {
+    noveltyYtStatus.style.display = 'block';
+    noveltyYtStatus.style.color = '#bae6fd';
+    noveltyYtStatus.textContent = '⏳ Analizando enlace de YouTube y buscando jugadas reales...';
+  }
+  if (noveltyYtPgnFallback && !explicitYtUrl) {
+    noveltyYtPgnFallback.style.display = 'none';
+  }
   try {
     const dbFingerprints = getAllDatabaseFingerprints();
-    const { game } = await importGameFromYouTube(cleanUrl, dbFingerprints);
-    // Add to autoLoadedNovelties if not already present so the user sees it in the novelty card too
+    const { game } = await importGameFromYouTube(cleanUrl, dbFingerprints, explicitYtUrl);
+    pendingYoutubeUrlForPgn = null;
+    if (noveltyYtPgnFallback) noveltyYtPgnFallback.style.display = 'none';
+    if (noveltyYtPgnInput) noveltyYtPgnInput.value = '';
+    if (noveltyYtStatus) {
+      noveltyYtStatus.style.display = 'block';
+      noveltyYtStatus.style.color = '#86efac';
+      noveltyYtStatus.textContent = `✅ Cargada: ${game.title}`;
+    }
     const existingIdx = autoLoadedNovelties.findIndex(
       (g) => g.youtubeUrl && game.youtubeUrl && g.youtubeUrl === game.youtubeUrl
     );
     if (existingIdx >= 0) {
+      autoLoadedNovelties[existingIdx] = game;
       currentNoveltyIndex = existingIdx;
     } else {
       autoLoadedNovelties.unshift(game);
@@ -2501,6 +2521,16 @@ async function loadYouTubeGameFromDirectUrl(rawUrlText) {
     li.innerHTML = `📺 <strong>¡Partida de YouTube Cargada por Link!</strong> "${game.title}" (${formatChampionshipYearText(game)}). Usa <strong>Avanzar ▶️</strong> para ver cada jugada o <strong>💾 Guardar en Base</strong>.`;
     battleLog.prepend(li);
   } catch (err) {
+    if (noveltyYtStatus) {
+      noveltyYtStatus.style.display = 'block';
+      noveltyYtStatus.style.color = '#fde68a';
+      noveltyYtStatus.textContent = `⚠️ ${err.message}`;
+    }
+    if (err?.code === 'YT_NO_PGN_IN_DESC' && err.videoMeta) {
+      pendingYoutubeUrlForPgn = err.videoMeta.youtubeUrl;
+      if (noveltyYtPgnFallback) noveltyYtPgnFallback.style.display = 'block';
+      noveltyYtPgnInput?.focus();
+    }
     const li = document.createElement('li');
     li.className = 'log-entry check';
     li.textContent = `⚠️ ${err.message}`;
@@ -2524,15 +2554,13 @@ noveltyYtUrlInput?.addEventListener('keydown', (e) => {
   }
 });
 
-btnDockLoadYt?.addEventListener('click', () => {
-  if (noveltyYtUrlInput && noveltyYtUrlInput.value.trim()) {
-    loadYouTubeGameFromDirectUrl(noveltyYtUrlInput.value);
+btnNoveltyYtPgnApply?.addEventListener('click', () => {
+  const pgnOrLichess = noveltyYtPgnInput?.value?.trim() || '';
+  if (!pgnOrLichess) {
+    noveltyYtPgnInput?.focus();
     return;
   }
-  if (noveltyYtUrlInput) {
-    noveltyYtUrlInput.focus();
-    noveltyYtUrlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
+  loadYouTubeGameFromDirectUrl(pgnOrLichess, pendingYoutubeUrlForPgn || noveltyYtUrlInput?.value?.trim() || null);
 });
 
 // Automatically rotate the offered novelty on the board every 14 seconds so the user sees fresh games

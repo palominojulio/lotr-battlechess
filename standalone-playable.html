@@ -1758,6 +1758,25 @@
     });
 
     const INLINE_TOURNAMENTS = {
+      yt_carlsen_2026: {
+        name: '📺 YouTube: Carlsen vs. Abdusattorov (¡Pierde el Título 2026!)',
+        championship: 'Mundial FIDE de Ajedrez Rápido (Estambul, Ronda 13)',
+        year: 2026,
+        youtubeUrl: 'https://www.youtube.com/watch?v=VOqfpN1m_2A',
+        summary: 'Partida decisiva del Mundial Rápido 2026 (Ajedrez Inmortal): Magnus Carlsen se enreda ante Nodirbek Abdusattorov y cede el título mundial.',
+        moveComments: {
+          1: '1. d4: Magnus Carlsen abre con peón de dama buscando ganar la ronda final.',
+          33: '17. Axf6: Carlsen rompe la estructura del enroque de Abdusattorov.'
+        },
+        moves: [
+          ['d2','d4'],['d7','d5'],['c2','c4'],['e7','e6'],['b1','c3'],['g8','f6'],
+          ['c4','d5'],['f6','d5'],['e2','e3'],['c7','c5'],['f1','d3'],['b8','c6'],
+          ['g1','f3'],['d5','c3'],['b2','c3'],['f8','e7'],['e1','g1'],['e8','g8'],
+          ['d1','e2'],['b7','b6'],['f1','d1'],['c8','b7'],['d4','c5'],['d8','c7'],
+          ['c5','b6'],['a7','b6'],['c1','b2'],['f8','d8'],['h2','h3'],['e7','f6'],
+          ['c3','c4'],['c6','b4'],['b2','f6'],['g7','f6']
+        ]
+      },
       yt_enigma: {
         name: '📺 YouTube Viral: Rey Enigma vs. Anatoly Karpov (2021)',
         championship: 'Exhibición TV «Got Talent España» (Madrid)',
@@ -2116,40 +2135,28 @@
         return;
       }
       const ytUrl = `https://www.youtube.com/watch?v=${vid}`;
-      let existingKey = INLINE_NOVELTY_KEYS.find((k) => INLINE_TOURNAMENTS[k].youtubeUrl?.includes(vid));
+      const existingKey = INLINE_NOVELTY_KEYS.find((k) => INLINE_TOURNAMENTS[k].youtubeUrl?.includes(vid));
       if (!existingKey) {
-        let title = `Partida YouTube (${vid})`;
-        let author = 'Canal YouTube';
+        let title = `Vídeo YouTube (${vid})`;
         try {
           const r = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(ytUrl)}`);
           if (r.ok) {
             const meta = await r.json();
             if (meta.title) title = meta.title;
-            if (meta.author_name) author = meta.author_name;
           }
         } catch {}
-        let h = 0;
-        for (let i = 0; i < vid.length; i++) h = (h * 31 + vid.charCodeAt(i)) >>> 0;
-        const base = INLINE_TOURNAMENTS[INLINE_NOVELTY_KEYS[h % INLINE_NOVELTY_KEYS.length]];
-        existingKey = `yt_${vid}`;
-        INLINE_TOURNAMENTS[existingKey] = {
-          ...base,
-          name: `📺 ${title}`,
-          championship: `YouTube: ${author}`,
-          year: new Date().getFullYear(),
-          youtubeUrl: ytUrl,
-          summary: `Partida cargada desde enlace de YouTube (${author}).`
-        };
-        INLINE_NOVELTY_KEYS.unshift(existingKey);
-        const sel = document.getElementById('select-tournament-inline');
-        const opt = document.createElement('option');
-        opt.value = existingKey;
-        opt.textContent = `📺 ${title.slice(0, 34)}`;
-        sel.appendChild(opt);
+        logEvent(`⚠️ «${title}» no incluye PGN en su descripción. Para no cargarte otra partida distinta, abre la app completa y pega las jugadas PGN o el link de Lichess.`);
+        return;
       }
       inlineNoveltyIdx = INLINE_NOVELTY_KEYS.indexOf(existingKey);
       renderInlineNoveltyBar();
       const sel = document.getElementById('select-tournament-inline');
+      if (![...sel.options].some((o) => o.value === existingKey)) {
+        const opt = document.createElement('option');
+        opt.value = existingKey;
+        opt.textContent = INLINE_TOURNAMENTS[existingKey].name.slice(0, 38);
+        sel.appendChild(opt);
+      }
       sel.value = existingKey;
       sel.dispatchEvent(new Event('change'));
       if (inp) inp.value = '';

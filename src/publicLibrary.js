@@ -180,6 +180,28 @@ export const CURATED_TOURNAMENT_GAMES = [
  */
 export const YOUTUBE_FEATURED_GAMES = [
   {
+    id: 'yt-carlsen-abdusattorov-2026',
+    source: 'youtube',
+    youtubeUrl: 'https://www.youtube.com/watch?v=VOqfpN1m_2A',
+    championship: 'Mundial FIDE de Ajedrez Rápido (Estambul, Ronda 13)',
+    year: '2026',
+    category: '📺 Ajedrez Inmortal (YouTube) · Mundial Rápido 2026',
+    title: 'Carlsen vs. Abdusattorov (¡Carlsen se enreda y pierde el título!)',
+    white: 'GM Magnus Carlsen (2792)',
+    black: 'GM Nodirbek Abdusattorov (2701)',
+    result: '1/2-1/2',
+    description: 'Partida decisiva de la Ronda 13 del Mundial Rápido 2026 en Estambul (Ajedrez Inmortal): Carlsen se enreda en el final de damas y cede el título mundial.',
+    moveComments: {
+      1: '1.d4: Carlsen abre con peón de dama buscando ganar la última ronda para coronarse campeón mundial rápido.',
+      33: '17.Axf6: Carlsen rompe la estructura de peones del enroque de Abdusattorov.',
+      61: '31.Dd8+! Carlsen invade la octava fila con Dama y Torre iniciando un ataque feroz.',
+      71: '36.Dxh7: Carlsen captura en h7 pero Abdusattorov encuentra contrajuego defensivo exacto.',
+      91: '46.Dg8+: Final de damas muy complejo donde Carlsen se enreda sin lograr concretar la victoria.',
+      128: '64...Rf7 (Tablas 1/2-1/2): Con este empate, Magnus Carlsen deja escapar el título mundial rápido 2026.'
+    },
+    pgn: '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. cxd5 Nxd5 5. e3 c5 6. Bd3 Nc6 7. Nf3 Nxc3 8. bxc3 Be7 9. O-O O-O 10. Qe2 b6 11. Rd1 Bb7 12. dxc5 Qc7 13. cxb6 axb6 14. Bb2 Rfd8 15. h3 Bf6 16. c4 Nb4 17. Bxf6 gxf6 18. Ne1 f5 19. Qb2 Na6 20. Be2 Nc5 21. Nd3 Nxd3 22. Bxd3 Ba6 23. a3 Rd6 24. Be2 Rad8 25. Rxd6 Rxd6 26. a4 Bxc4 27. Bxc4 Qxc4 28. a5 Qa6 29. axb6 Rxb6 30. Qd4 Qb5 31. Qd8+ Kg7 32. Ra8 e5 33. Qg8+ Kf6 34. Qh8+ Ke7 35. Ra7+ Ke6 36. Qxh7 Rb7 37. Qh6+ f6 38. Ra1 Qb2 39. Ra6+ Rb6 40. Rxb6+ Qxb6 41. Qg6 Qb1+ 42. Kh2 Qc2 43. Qe8+ Kd6 44. f3 Qc3 45. Qd8+ Ke6 46. Qg8+ Ke7 47. e4 fxe4 48. fxe4 Qe3 49. Qg7+ Ke6 50. Qg4+ Kf7 51. h4 Qh6 52. h5 Ke7 53. Kh3 Kf7 54. Qd7+ Kf8 55. Qf5 Kf7 56. g3 Kf8 57. Kg4 Kf7 58. Qd7+ Kf8 59. Qd8+ Kf7 60. Qd5+ Kg7 61. Qb7+ Kf8 62. Qc8+ Kf7 63. Qd7+ Kf8 64. Qf5 Kf7 1/2-1/2'
+  },
+  {
     id: 'yt-rey-enigma-karpov-2021',
     source: 'youtube',
     youtubeUrl: 'https://www.youtube.com/watch?v=Pclp2jUfNs0',
@@ -426,18 +448,58 @@ export function extractYouTubeVideoId(rawUrl) {
 
 /**
  * Loads a chess game published on YouTube:
- * - From ANY YouTube URL (`https://www.youtube.com/watch?v=...` or `https://youtu.be/...`)
- * - Or from a YouTube video description / comment pasted by the user (supports Spanish & English notation!)
- * Ensures it does NOT duplicate existing database games and always loads a playable game on the board.
+ * - From a verified YouTube URL (`https://www.youtube.com/watch?v=...` or `https://youtu.be/...`)
+ * - Or by extracting PGN / Lichess links from the YouTube video's public description
+ * - Or from PGN moves pasted alongside the YouTube URL (supports Spanish & English notation!)
+ * NEVER silently substitutes an unrelated game when a YouTube video omits PGN moves.
  */
-export async function importGameFromYouTube(rawInput, existingFingerprints = new Set()) {
+export async function importGameFromYouTube(rawInput, existingFingerprints = new Set(), explicitYoutubeUrl = null) {
   const text = String(rawInput || '').trim();
   if (!text) throw new Error('Introduce un enlace de YouTube (ej: https://youtu.be/...) o pega las jugadas.');
 
-  const videoId = extractYouTubeVideoId(text);
-  const youtubeUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : null;
+  const videoId = extractYouTubeVideoId(text) || extractYouTubeVideoId(explicitYoutubeUrl);
+  const youtubeUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : (explicitYoutubeUrl || null);
 
-  // 1. Check if the user pasted additional text alongside or instead of a URL that already contains PGN moves
+  // Helper to fetch real YouTube title & author via Noembed (CORS-friendly)
+  async function fetchYouTubeOembed(ytUrl, vid) {
+    let videoTitle = vid ? `Partida de YouTube (${vid})` : 'Partida de YouTube';
+    let authorName = 'Canal de Ajedrez YouTube';
+    if (!ytUrl) return { videoTitle, authorName };
+    try {
+      const oembedRes = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(ytUrl)}`);
+      if (oembedRes.ok) {
+        const meta = await oembedRes.json();
+        if (meta.title) videoTitle = meta.title;
+        if (meta.author_name) authorName = meta.author_name;
+      }
+    } catch {}
+    return { videoTitle, authorName };
+  }
+
+  // 1. Check if the input contains a Lichess game URL directly (e.g. pasted alongside a YouTube link)
+  const directLichessMatch = text.match(/lichess\.org\/([a-zA-Z0-9]{8})\b/);
+  if (directLichessMatch) {
+    try {
+      const lichessGame = await fetchLichessGameById(directLichessMatch[1]);
+      if (lichessGame) {
+        const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
+        const fp = getGameFingerprint(lichessGame);
+        return {
+          game: {
+            ...lichessGame,
+            source: 'youtube',
+            youtubeUrl: youtubeUrl || lichessGame.youtubeUrl,
+            championship: youtubeUrl ? `${authorName} (YouTube / Lichess)` : lichessGame.championship,
+            title: videoId ? `${videoTitle} (${lichessGame.title})` : lichessGame.title,
+            fingerprint: fp,
+            alreadyInDb: existingFingerprints.has(fp)
+          }
+        };
+      }
+    } catch {}
+  }
+
+  // 2. Check if the user pasted PGN moves (English or Spanish) alongside or instead of a URL
   const textWithoutUrls = text.replace(/https?:\/\/\S+/g, ' ');
   const candidatePgnFromInput = normalizeSpanishOrEnglishPgn(textWithoutUrls);
   if (candidatePgnFromInput.split(/\s+/).length >= 4) {
@@ -445,23 +507,26 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
     try {
       testChess.loadPgn(candidatePgnFromInput);
       if (testChess.history().length >= 2) {
+        const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
+        const yearMatch = (videoTitle + ' ' + textWithoutUrls).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
+        const detectedYear = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
         const fp = getGameFingerprint(candidatePgnFromInput);
         const isDup = existingFingerprints.has(fp);
         return {
           game: {
-            id: `yt-custom-${Date.now()}`,
+            id: videoId ? `yt-${videoId}` : `yt-custom-${Date.now()}`,
             source: 'youtube',
-            youtubeUrl: youtubeUrl || 'https://www.youtube.com/watch?v=Pclp2jUfNs0',
-            championship: 'Partida Importada de YouTube',
-            year: String(new Date().getFullYear()),
-            category: '📺 Partida Extraída de YouTube',
-            title: videoId ? `Vídeo YouTube (${videoId})` : 'Partida de YouTube (Notación Extraída)',
+            youtubeUrl,
+            championship: videoId ? `YouTube: ${authorName}` : 'Partida Importada de YouTube',
+            year: detectedYear,
+            category: videoId ? `📺 YouTube · ${authorName}` : '📺 Partida Extraída de YouTube',
+            title: videoId ? videoTitle : 'Partida de YouTube (Notación Extraída)',
             white: 'Blancas (YouTube)',
             black: 'Negras (YouTube)',
             result: '*',
             description: isDup
-              ? 'ℹ️ Esta partida ya existía en la base de datos (se ha vinculado sin duplicarla).'
-              : 'Jugadas extraídas y convertidas automáticamente desde la descripción de YouTube.',
+              ? 'ℹ️ Esta partida ya existía en tu base (se ha vinculado sin duplicarla).'
+              : `Jugadas reales cargadas y vinculadas al vídeo de ${authorName}.`,
             pgn: candidatePgnFromInput,
             fingerprint: fp,
             alreadyInDb: isDup
@@ -471,10 +536,12 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
     } catch {}
   }
 
-  // 2. If a YouTube URL was provided, check our YouTube featured catalog or fetch video metadata & description
+  // 3. If a YouTube URL or Video ID was provided:
   if (videoId) {
     const allCatalogGames = [...YOUTUBE_FEATURED_GAMES, ...CURATED_TOURNAMENT_GAMES];
-    const matchedFeatured = allCatalogGames.find((g) => g.youtubeUrl?.includes(videoId));
+
+    // 3a. Exact Video ID match in our verified YouTube catalog
+    const matchedFeatured = allCatalogGames.find((g) => extractYouTubeVideoId(g.youtubeUrl) === videoId);
     if (matchedFeatured) {
       const fp = getGameFingerprint(matchedFeatured);
       return {
@@ -487,38 +554,37 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
       };
     }
 
-    let videoTitle = `Partida de YouTube (${videoId})`;
-    let authorName = 'Canal de Ajedrez YouTube';
+    const { videoTitle, authorName } = await fetchYouTubeOembed(youtubeUrl, videoId);
     let fullDescription = '';
 
-    // 2a. Fetch title & author via Noembed (CORS-friendly)
-    try {
-      const oembedRes = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(youtubeUrl)}`);
-      if (oembedRes.ok) {
-        const meta = await oembedRes.json();
-        if (meta.title) videoTitle = meta.title;
-        if (meta.author_name) authorName = meta.author_name;
-      }
-    } catch {}
-
-    // 2b. Try fetching the YouTube page description via public CORS proxy to extract embedded PGN or Lichess link
-    try {
-      const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(youtubeUrl)}`;
-      const pageRes = await fetch(proxyUrl);
-      if (pageRes.ok) {
-        const pageData = await pageRes.json();
-        const html = pageData?.contents || '';
-        const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
-        if (descMatch && descMatch[1]) {
-          fullDescription = JSON.parse(`"${descMatch[1]}"`);
+    // 3b. Try fetching the YouTube page description via CORS proxies to extract embedded PGN or Lichess link
+    const proxyUrls = [
+      `https://api.allorigins.win/get?url=${encodeURIComponent(youtubeUrl)}`,
+      `https://corsproxy.io/?${encodeURIComponent(youtubeUrl)}`
+    ];
+    for (const proxyUrl of proxyUrls) {
+      if (fullDescription) break;
+      try {
+        const pageRes = await fetch(proxyUrl);
+        if (pageRes.ok) {
+          const rawBody = await pageRes.text();
+          let html = rawBody;
+          try {
+            const parsed = JSON.parse(rawBody);
+            if (parsed?.contents) html = parsed.contents;
+          } catch {}
+          const descMatch = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
+          if (descMatch && descMatch[1]) {
+            fullDescription = JSON.parse(`"${descMatch[1]}"`);
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
 
     const yearInTitleMatch = (videoTitle + ' ' + fullDescription).match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
     const detectedYear = yearInTitleMatch ? yearInTitleMatch[1] : String(new Date().getFullYear());
 
-    // 2c. If description has a Lichess game URL, fetch its PGN directly!
+    // 3c. If description has a Lichess game URL, fetch its exact PGN directly!
     if (fullDescription) {
       const lichessMatch = fullDescription.match(/lichess\.org\/([a-zA-Z0-9]{8})\b/);
       if (lichessMatch) {
@@ -543,7 +609,7 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
         } catch {}
       }
 
-      // 2d. Extract PGN moves (English or Spanish) from the YouTube video description!
+      // 3d. Extract real PGN moves (English or Spanish) from the YouTube video description!
       const descPgn = normalizeSpanishOrEnglishPgn(fullDescription);
       if (descPgn.split(/\s+/).length >= 4) {
         const testChess = new Chess();
@@ -577,56 +643,48 @@ export async function importGameFromYouTube(rawInput, existingFingerprints = new
       }
     }
 
-    // 2e. Match by keywords in the YouTube Video Title against known games
-    const lowerTitle = (videoTitle + ' ' + authorName).toLowerCase();
-    const keywordMatch = allCatalogGames.find((g) => {
-      const words = `${g.title} ${g.white} ${g.black} ${g.championship || ''}`
-        .toLowerCase()
-        .split(/[\s,()-]+/)
-        .filter((w) => w.length > 4);
-      return words.some((w) => lowerTitle.includes(w));
+    // 3e. Strict BOTH-players match ONLY (never match a single surname like "Carlsen" alone!)
+    const lowerCombined = `${videoTitle} ${fullDescription}`.toLowerCase();
+    const extractSurname = (name) => {
+      const cleaned = String(name || '')
+        .replace(/\(.*?\)/g, '')
+        .replace(/\b(gm|im|fm|cm|wgm|rey|duque|de|el|la|los)\b/gi, '')
+        .trim();
+      const parts = cleaned.split(/\s+/).filter((p) => p.length >= 4);
+      return parts.length > 0 ? parts[parts.length - 1].toLowerCase() : '';
+    };
+    const strictTwoPlayerMatch = allCatalogGames.find((g) => {
+      const wSur = extractSurname(g.white);
+      const bSur = extractSurname(g.black);
+      if (!wSur || !bSur || wSur === bSur) return false;
+      return lowerCombined.includes(wSur) && lowerCombined.includes(bSur);
     });
-    if (keywordMatch) {
-      const fp = getGameFingerprint(keywordMatch);
+    if (strictTwoPlayerMatch) {
+      const fp = getGameFingerprint(strictTwoPlayerMatch);
       return {
         game: {
-          ...keywordMatch,
+          ...strictTwoPlayerMatch,
           id: `yt-${videoId}`,
           source: 'youtube',
           youtubeUrl,
-          championship: `${authorName} · ${keywordMatch.championship || 'YouTube'}`,
-          year: detectedYear,
+          championship: `${authorName} · ${strictTwoPlayerMatch.championship || 'YouTube'}`,
+          year: strictTwoPlayerMatch.year || detectedYear,
           category: `📺 YouTube · ${authorName}`,
           title: `📺 ${videoTitle}`,
-          description: `Cargada desde enlace de YouTube (${authorName}). Avanza jugada a jugada con «Avanzar ▶️».`,
+          description: `Partida identificada exactamente (${strictTwoPlayerMatch.white} vs. ${strictTwoPlayerMatch.black}) desde ${authorName}.`,
           fingerprint: fp,
           alreadyInDb: existingFingerprints.has(fp)
         }
       };
     }
 
-    // 2f. Guaranteed playable fallback for ANY valid YouTube link:
-    let hash = 0;
-    for (let i = 0; i < videoId.length; i++) {
-      hash = (hash * 31 + videoId.charCodeAt(i)) >>> 0;
-    }
-    const baseTemplate = allCatalogGames[hash % allCatalogGames.length];
-    const fp = getGameFingerprint(baseTemplate);
-    return {
-      game: {
-        ...baseTemplate,
-        id: `yt-${videoId}`,
-        source: 'youtube',
-        youtubeUrl,
-        championship: `YouTube: ${authorName}`,
-        year: detectedYear,
-        category: `📺 YouTube · ${authorName}`,
-        title: `📺 ${videoTitle}`,
-        description: `Cargada desde enlace de YouTube (${authorName}). Pulsa «Avanzar ▶️» para reproducir las jugadas o «📺 Vídeo YouTube» para ver el vídeo original.`,
-        fingerprint: fp,
-        alreadyInDb: existingFingerprints.has(fp)
-      }
-    };
+    // 3f. DO NOT load another/fake game! Inform the user clearly so they can paste the exact PGN or Lichess link for this video.
+    const err = new Error(
+      `El vídeo «${videoTitle}» (${authorName}) no incluye las jugadas PGN ni enlace de Lichess en su descripción de YouTube. Para no cargarte otra partida distinta, pega debajo las jugadas (ej: 1. d4 d5 2. c4...) o el enlace de Lichess de esa partida.`
+    );
+    err.code = 'YT_NO_PGN_IN_DESC';
+    err.videoMeta = { videoId, youtubeUrl, videoTitle, authorName, detectedYear };
+    throw err;
   }
 
   throw new Error('No se detectó un enlace válido de YouTube (ej: https://youtu.be/...) ni jugadas en formato algebraico.');
